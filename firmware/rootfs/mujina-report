@@ -1,0 +1,43 @@
+#!/bin/sh
+# avalon-mini-mujina bug report: versions, settings, status and recent logs.
+#   ssh root@<miner> mujina-report > report.txt
+# The pool password is redacted; Wi-Fi settings are not included.
+
+section() { printf '\n===== %s =====\n' "$1"; }
+noansi() { sed 's/\x1b\[[0-9;]*m//g'; }
+
+section "versions"
+cat /etc/avalon-mini-mujina-release 2>/dev/null
+echo "app $(cat /mntapp/mujina/VERSION 2>/dev/null)"
+uname -a
+date
+
+section "system"
+uptime
+free -k
+df -k / /mntapp /data 2>/dev/null
+ps | grep -E 'mujina|start.sh|dropbear|wpa_supplicant|udhcpc' | grep -v grep
+
+section "settings (/data/mujina/mujina.env)"
+sed -E "s/^(MUJINA_POOL_PASS)=.*/\1=<redacted>/" /data/mujina/mujina.env 2>/dev/null
+
+section "hardware"
+echo "PSU on/off: $(i2ctransfer -f -y 0 w1@0x2c 0x02 r1 2>&1)"
+echo "PSU error:  $(i2ctransfer -f -y 0 w1@0x2c 0x05 r1 2>&1)"
+echo "PSU vout:   $(i2ctransfer -f -y 0 w1@0x2c 0x07 r2 2>&1)"
+echo "intake raw: $(cat /sys/bus/iio/devices/iio:device0/in_voltage0_raw 2>&1)"
+echo "fan duty:   $(cat /sys/class/pwm/pwmchip0/pwm3/duty_cycle 2>&1)/$(cat /sys/class/pwm/pwmchip0/pwm3/period 2>&1)"
+ip -4 addr show wlan0 2>/dev/null | grep inet
+
+section "status (web UI)"
+wget -qO- http://127.0.0.1/api/state 2>&1 | head -c 4000
+echo
+
+section "mujina log (last 400 lines)"
+tail -n 400 /var/log/mujina-minerd.log 2>/dev/null | noansi
+
+section "safety and errors (whole log)"
+noansi < /var/log/mujina-minerd.log 2>/dev/null | grep -E 'SAFETY|ERROR|WARN|panicked|exited' | tail -n 100
+
+section "kernel log (last 80 lines)"
+dmesg 2>/dev/null | tail -n 80

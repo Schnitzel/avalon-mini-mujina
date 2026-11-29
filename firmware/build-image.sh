@@ -40,6 +40,7 @@ install -m 755 $DB $T/usr/sbin/dropbearmulti
 ln -sf dropbearmulti $T/usr/sbin/dropbear
 ln -sf dropbearmulti $T/usr/sbin/dropbearkey
 ln -sf ../sbin/dropbearmulti $T/usr/bin/scp
+install -m 755 $R/firmware/rootfs/mujina-report $T/usr/bin/mujina-report
 echo "avalon-mini-mujina $ver" > $T/etc/avalon-mini-mujina-release
 $R/build/ubi_rebuild.sh $T $W/rootfs.bin
 pad $W/rootfs.bin $((48 * MiB))
