@@ -213,10 +213,12 @@ frequencies above 300 MHz (stock runs about 486 MHz, about 40 TH/s, about 734 W)
   write of 286 × 3 bytes in **G, R, B** order. Stock uses FastLED_NeoMatrix(22, 13, type 3 = bottom | right | rows |
   progressive): pixel (x, y) from the top left is index (12 − y)·22 + (21 − x). Stock brightness is 100/255; text
   is the 3-pixel Picopixel font, scrolling.
-- **Touch pads and keys:** two input devices.
-  - `pmu_input` (event0) reports KEY_POWER and BTN_0..7.
-  - `gpio_keys` (event2) reports KEY_UP on GPIO30, KEY_RIGHT on GPIO10, and KEY_LEFT on GPIO0 (BOOT0, on the
-    controller board).
-  - The stock `btn_detect` reads both. Its log strings name tp1 "power" (click: display on/off; hold 2 s: soft
-    off/on), tp2 "function" (click: next page; double click: work mode) and a hidden button (hold 5 s: factory reset).
-  - Which pad is which key code is not confirmed yet. mujina logs every press with its code.
+- **Touch pads and keys:** `gpio_keys` (event2) reports KEY_UP on GPIO30, KEY_RIGHT on GPIO10, and KEY_LEFT on
+  GPIO0 (BOOT0, on the controller board). `pmu_input` (event0, KEY_POWER and BTN_0..7) is opened by the stock
+  `btn_detect` but never used: it handles only codes 103, 106 and 105. From `btn_scan_handle` and the
+  `button_handle` jump table in `mm_miner`:
+  - **KEY_UP (103) is tp1 "power":** click toggles the display, hold 2 s soft-off/on (callback codes 1, 2).
+  - **KEY_RIGHT (106) is tp2 "function":** click is the next page, double click switches work mode (codes 5, 9).
+  - **KEY_LEFT (105), BOOT0:** hold 5 s for a factory reset (code 10).
+  - **Both pads held 2 s:** network setup (code 8).
+  mujina uses the same two pads (`MUJINA_MINI3_KEY_TP1/TP2`) and logs every press at info level.
