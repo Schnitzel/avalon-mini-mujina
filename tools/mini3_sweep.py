@@ -47,6 +47,8 @@ def main():
     ap.add_argument("--max-board-c", type=float, default=70)
     ap.add_argument("--max-power-w", type=float, default=750)
     ap.add_argument("--max-hw-pct", type=float, default=1.0)
+    ap.add_argument("--voltage-cv", type=int,
+                    help="hashboard rail in 10 mV for this run (mujina restarts); restored at the end")
     ap.add_argument("--label", default="")
     ap.add_argument("--csv", default=f"sweep_{time.strftime('%Y%m%d_%H%M')}.csv")
     a = ap.parse_args()
@@ -55,7 +57,25 @@ def main():
     def status():
         return chain_status(a.host, a.ssh_key, a.known_hosts)
 
-    original = board_settings(a.host).get("frequency_mhz", 300)
+    start = board_settings(a.host)
+    original = start.get("frequency_mhz", 300)
+    original_v = start.get("voltage_cv", 2100)
+
+    def set_voltage(cv):
+        """Set the rail voltage (mujina restarts) and wait until it hashes."""
+        print(f"== voltage {cv / 100:.2f} V: restarting mujina", flush=True)
+        put_board(a.host, {"voltage_cv": cv})
+        time.sleep(20)
+        end = time.time() + 300
+        while time.time() < end:
+            try:
+                r = sample(a.host)
+                if r["active"] and (r["uptime_s"] or 0) > 30:
+                    return True
+            except Exception:
+                pass
+            time.sleep(10)
+        return False
     cols = ["label", "freq_mhz", "ths", "ths_per_ghz", "power_w", "j_per_th", "volt_v", "chip_c",
             "chip_c_max", "board_c", "intake_c", "fan_rpm", "hw", "shares", "hw_pct", "seconds", "stopped"]
     out = open(a.csv, "a", newline="")
@@ -91,6 +111,9 @@ def main():
         return None
 
     try:
+        if a.voltage_cv and a.voltage_cv != original_v and not set_voltage(a.voltage_cv):
+            print("STOP: chain did not come back after the voltage change", flush=True)
+            freqs = []
         for f in freqs:
             print(f"== {f} MHz: settling {a.settle:.0f} s", flush=True)
             put_board(a.host, {"frequency_mhz": f})
@@ -102,6 +125,8 @@ def main():
                 why = watch(a.measure, samples)
             s1 = status()
             row = {"label": a.label, "freq_mhz": f, "stopped": why or ""}
+            if a.voltage_cv:
+                row["label"] = a.label or f"{a.voltage_cv / 100:.2f}V"
             if s0 and s1 and samples:
                 dt = hms(s1["at"]) - hms(s0["at"])
                 dt += 86400 if dt < 0 else 0
@@ -130,7 +155,9 @@ def main():
                 break
     finally:
         put_board(a.host, {"frequency_mhz": original})
-        print(f"restored {original} MHz", flush=True)
+        if a.voltage_cv and a.voltage_cv != original_v:
+            set_voltage(original_v)
+        print(f"restored {original} MHz, {original_v / 100:.2f} V", flush=True)
 
     print("\n| MHz | TH/s | W | J/TH | chip C (max) | board C | fan rpm | HW % |")
     print("|---|---|---|---|---|---|---|---|")
