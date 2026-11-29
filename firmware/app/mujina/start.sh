@@ -40,11 +40,21 @@ if [ ! -f "$ENV" ]; then
 		echo "MUJINA_POOL_URL=$(quote "$url")"
 		echo "MUJINA_POOL_USER=$(quote "$user")"
 		echo "MUJINA_POOL_PASS=$(quote "${pass:-x}")"
-		echo "MUJINA_MINI3_FREQ=300"
-		echo "MUJINA_MINI3_VOLTAGE=2100"
 	} > "$ENV.tmp" && mv "$ENV.tmp" "$ENV" && sync
 	echo "$(date) created $ENV (pool $url)" >> "$LOG"
 fi
+
+# Defaults for settings missing from the file (first boot, or an upgrade
+# that added settings).
+default() { grep -q "^$1=" "$ENV" || echo "$1='$2'" >> "$ENV"; }
+default MUJINA_MINI3_MODE mining
+default MUJINA_MINI3_FREQ 300
+default MUJINA_MINI3_VOLTAGE 2100
+default MUJINA_MINI3_HEATER_TARGET 21
+default MUJINA_MINI3_HEATER_MIN_FREQ 150
+default MUJINA_MINI3_BRIGHTNESS 40
+default MUJINA_MINI3_PAGE_SECONDS 8
+sync
 
 # Web UI on port 80.
 (
