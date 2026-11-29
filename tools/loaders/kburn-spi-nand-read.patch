@@ -1,0 +1,188 @@
+diff --git a/arch/riscv/Makefile b/arch/riscv/Makefile
+index 0b80eb8d..7814d02b 100644
+--- a/arch/riscv/Makefile
++++ b/arch/riscv/Makefile
+@@ -24,7 +24,7 @@ ifeq ($(CONFIG_CMODEL_MEDANY),y)
+ 	CMODEL = medany
+ endif
+ 
+-ARCH_FLAGS = -march=$(ARCH_BASE)$(ARCH_A)$(ARCH_C) -mabi=$(ABI) \
++ARCH_FLAGS = -march=$(ARCH_BASE)$(ARCH_A)$(ARCH_C)_zicsr_zifencei -mabi=$(ABI) \
+ 	     -mcmodel=$(CMODEL)
+ 
+ PLATFORM_CPPFLAGS	+= $(ARCH_FLAGS)
+diff --git a/arch/riscv/cpu/k230/cache.c b/arch/riscv/cpu/k230/cache.c
+index ad8352f2..f99b8928 100644
+--- a/arch/riscv/cpu/k230/cache.c
++++ b/arch/riscv/cpu/k230/cache.c
+@@ -93,13 +93,13 @@ __ALWAYS_STATIC_INLINE uint64_t __get_MHCR(void)
+ {
+     uint64_t result;
+ 
+-    __ASM volatile("csrr %0, mhcr" : "=r"(result));
++    __ASM volatile("csrr %0, 0x7c1" : "=r"(result));
+     return (result);
+ }
+ 
+ __ALWAYS_STATIC_INLINE void __set_MHCR(uint64_t mhcr)
+ {
+-    __ASM volatile("csrw mhcr, %0" : : "r"(mhcr));
++    __ASM volatile("csrw 0x7c1, %0" : : "r"(mhcr));
+ }
+ /**
+   \brief   Instruction Synchronization Barrier
+@@ -283,11 +283,9 @@ void flush_dcache_range(unsigned long start, unsigned long end)
+ {
+ 	register unsigned long i asm("a0") = start & ~(CONFIG_SYS_CACHELINE_SIZE - 1);
+ 
+-    __DSB();
+ 	for (; i < end; i += CONFIG_SYS_CACHELINE_SIZE)
+ 		asm volatile(".long 0x0295000b");  /* dcache.cpa a0 */
+-    __DSB();
+-    __ISB();
++
+ 	sync_is();
+ }
+ 
+@@ -295,11 +293,9 @@ void invalidate_dcache_range(unsigned long start, unsigned long end)
+ {
+ 	register unsigned long i asm("a0") = start & ~(CONFIG_SYS_CACHELINE_SIZE - 1);
+ 
+-    __DSB();
+ 	for (; i < end; i += CONFIG_SYS_CACHELINE_SIZE)
+ 		asm volatile(".long 0x02a5000b");  /* dcache.ipa a0 */
+-    __DSB();
+-    __ISB();
++
+ 	sync_is();
+ }
+ 
+@@ -332,3 +328,4 @@ void dcache_disable(void)
+ 	// L2 cache is is always enabled
+ #endif
+ }
++
+diff --git a/board/kendryte/common/board_common.c b/board/kendryte/common/board_common.c
+index fc8c7daf..69dc3831 100755
+--- a/board/kendryte/common/board_common.c
++++ b/board/kendryte/common/board_common.c
+@@ -90,27 +90,6 @@ int board_init(void)
+ }
+ #endif
+ 
+-int ddr_rollback_test(uint64_t size)
+-{
+-	uint64_t ddr_half_size = size >> 1;
+-	uint64_t read_value;
+-	uint64_t ddr_detect_pattern[] = {0x1234567887654321, 0x1122334455667788};
+-
+-	writeq(ddr_detect_pattern[0], (void __iomem *)0);
+-	flush_dcache_range(0, CONFIG_SYS_CACHELINE_SIZE);
+-
+-	writeq(ddr_detect_pattern[1], (void __iomem *)ddr_half_size);
+-	flush_dcache_range(ddr_half_size, ddr_half_size + CONFIG_SYS_CACHELINE_SIZE);
+-
+-	invalidate_dcache_range(0, CONFIG_SYS_CACHELINE_SIZE);
+-	read_value = readq((void __iomem *)0);
+-	if (read_value == ddr_detect_pattern[1]) {
+-		printf("ddr rollback test failed, size=%llx\n", size);
+-		return 1; //检测到回卷，测试失败
+-	}
+-
+-	return 0;
+-}
+ uint64_t detect_ddr_size(void)
+ {
+     uint64_t ddr_size = 0;
+@@ -127,7 +106,7 @@ uint64_t detect_ddr_size(void)
+     writeq(ddr_detect_pattern[0], CONFIG_MEM_BASE_ADDR + 8);
+     flush_dcache_range(CONFIG_MEM_BASE_ADDR, CONFIG_MEM_BASE_ADDR + CONFIG_SYS_CACHELINE_SIZE);
+ 
+-    for (ddr_size = 128 * 1024 * 1024; ddr_size <= (uint64_t)(1 * 1024 * 1024 * 1024); ddr_size = ddr_size << 1) {
++    for (ddr_size = 128 * 1024 * 1024; ddr_size <= (u64)(1 * 1024 * 1024 * 1024); ddr_size = ddr_size << 1) {
+         invalidate_dcache_range(ddr_size, ddr_size + CONFIG_SYS_CACHELINE_SIZE);
+         readv0 = readq(ddr_size);
+         if (readv0 == ddr_detect_pattern[0]) {
+@@ -140,20 +119,29 @@ uint64_t detect_ddr_size(void)
+             }
+         }
+     }
+-    if(ddr_rollback_test(ddr_size) != 0){
+-		printf("ddr detect error %llx, set ddr size to 128MB \n\n", ddr_size);
+-		ddr_size = 0x8000000;
+-	}
+ 
+     gd->ram_size = ddr_size;
+     g_dram_size  = ddr_size;
+ 
+-
+     return ddr_size;
+ }
++
++#ifdef CONFIG_TARGET_K230_BURNTOOL
++/*
++ * The burn loader runs from SRAM before anything has trained the DDR, so it
++ * must not probe DRAM. Take the "memory" (SRAM) region from the burntool
++ * device tree instead, as dram_init() did before DDR auto-detection.
++ */
++#include <fdtdec.h>
++int dram_init(void)
++{
++    return fdtdec_setup_mem_size_base();
++}
++#else
+ int dram_init(void)
+ {
+     detect_ddr_size();
+ 
+     return 0;
+ }
++#endif
+diff --git a/drivers/kburn/kburn_mtd.c b/drivers/kburn/kburn_mtd.c
+index 64ae5769..be80aa45 100644
+--- a/drivers/kburn/kburn_mtd.c
++++ b/drivers/kburn/kburn_mtd.c
+@@ -59,10 +59,41 @@ static bool mtd_page_is_empty(struct mtd_oob_ops *op)
+ 	return true;
+ }
+ 
++/*
++ * Read-back support (upstream left this as a TODO). Reads physical offsets
++ * exactly as requested -- no bad-block skipping -- so a full dump is a
++ * byte-for-byte image of the data area of every block. ECC-corrected reads
++ * (-EUCLEAN) are fine; uncorrectable pages (-EBADMSG) are logged on the
++ * console and returned as read, so one weak page cannot abort a backup.
++ */
+ static int mtd_read_medium(struct kburn *burn, u64 offset, void *buf, u64 *len)
+ {
+-    pr_err("TODO\n");
+-    return -1;
++    struct kburn_mtd_priv *priv = (struct kburn_mtd_priv *)(burn->dev_priv);
++    struct mtd_info *mtd = priv->mtd;
++    size_t retlen = 0;
++    int ret;
++
++    if (!mtd_is_aligned_with_min_io_size(mtd, offset) ||
++        !mtd_is_aligned_with_min_io_size(mtd, *len)) {
++        pr_err("read 0x%llx+0x%llx not page aligned (0x%x)\n",
++               offset, *len, mtd->writesize);
++        return -1;
++    }
++
++    ret = mtd_read(mtd, offset, *len, &retlen, buf);
++    if (ret == -EUCLEAN)
++        ret = 0;
++    if (ret == -EBADMSG) {
++        printf("kburn: uncorrectable ECC in 0x%llx+0x%llx\n", offset, *len);
++        ret = 0;
++    }
++    if (ret || retlen != *len) {
++        printf("kburn: mtd read at 0x%llx failed: %d (got 0x%zx of 0x%llx)\n",
++               offset, ret, retlen, *len);
++        return -1;
++    }
++
++    return 0;
+ }
+ 
+ static int mtd_erase_medium(struct kburn *burn, u64 offset, u64 *len)
