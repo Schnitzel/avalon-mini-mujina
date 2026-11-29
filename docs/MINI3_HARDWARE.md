@@ -200,3 +200,23 @@ Measured with the dummy job source:
 
 Not done yet: a real pool, starting at boot, a 4.8 Mbaud baud-ratio check, voltage tuning, a fan-curve review, and
 frequencies above 300 MHz (stock runs about 486 MHz, about 40 TH/s, about 734 W).
+
+## Front panel and intake sensor (from the stock firmware)
+
+- **Intake temperature:** a 100 kΩ, B 3950 NTC to ground with a 10 kΩ pull-up to 1.8 V, on K230 ADC channel 0,
+  read raw from `/sys/bus/iio/devices/iio:device0/in_voltage0_raw` (12 bit). The stock `mm_miner` converts it in
+  `calc_temp(raw, 10000, 100000, 3950)`:
+  V = raw·1.8/4096, R = 10k·V/(1.8−V), T = 1/(ln(R/100k)/3950 + 1/298.15) − 273.15. Raw ≥ 4094 means open.
+  The device tree's `shiheng,b57891s0103` thermistor node is not what the firmware uses. Measured 22.3 °C at
+  raw 3762 on the live unit.
+- **Display:** a 22 × 13 WS2812 matrix, 286 pixels, on I2S + DMA (`canaan,i2s-ws2812`). `/dev/ws2812` takes one
+  write of 286 × 3 bytes in **G, R, B** order. Stock uses FastLED_NeoMatrix(22, 13, type 3 = bottom | right | rows |
+  progressive): pixel (x, y) from the top left is index (12 − y)·22 + (21 − x). Stock brightness is 100/255; text
+  is the 3-pixel Picopixel font, scrolling.
+- **Touch pads and keys:** two input devices.
+  - `pmu_input` (event0) reports KEY_POWER and BTN_0..7.
+  - `gpio_keys` (event2) reports KEY_UP on GPIO30, KEY_RIGHT on GPIO10, and KEY_LEFT on GPIO0 (BOOT0, on the
+    controller board).
+  - The stock `btn_detect` reads both. Its log strings name tp1 "power" (click: display on/off; hold 2 s: soft
+    off/on), tp2 "function" (click: next page; double click: work mode) and a hidden button (hold 5 s: factory reset).
+  - Which pad is which key code is not confirmed yet. mujina logs every press with its code.
