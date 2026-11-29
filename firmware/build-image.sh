@@ -33,6 +33,13 @@ grep -q Avalon_Mini3_release_2025022401 $T/etc/version/release_version 2>/dev/nu
 	{ echo "rootfs is not stock Avalon_Mini3_release_2025022401 (found: $(cat $T/etc/version/release_version 2>/dev/null))"; exit 1; }
 $R/build/rootfs_mod.sh $T "${ROOT_PASSWORD:-mujina}"
 install -m 755 $R/firmware/rootfs/rcS $T/etc/init.d/rcS
+# SSH: static Dropbear (build/dropbear/build.sh).
+DB=$R/build/out/dropbear/dropbearmulti
+[ -x $DB ] || { echo "missing $DB: run build/dropbear/build.sh first"; exit 1; }
+install -m 755 $DB $T/usr/sbin/dropbearmulti
+ln -sf dropbearmulti $T/usr/sbin/dropbear
+ln -sf dropbearmulti $T/usr/sbin/dropbearkey
+ln -sf ../sbin/dropbearmulti $T/usr/bin/scp
 echo "avalon-mini-mujina $ver" > $T/etc/avalon-mini-mujina-release
 $R/build/ubi_rebuild.sh $T $W/rootfs.bin
 pad $W/rootfs.bin $((48 * MiB))
