@@ -24,6 +24,7 @@ import json
 import statistics
 import sys
 import time
+import urllib.error
 import urllib.request
 
 
@@ -39,8 +40,14 @@ def put_board(host, board):
         headers={"Content-Type": "application/json"},
         method="PUT",
     )
-    with urllib.request.urlopen(req, timeout=10) as r:
-        return json.load(r)
+    try:
+        with urllib.request.urlopen(req, timeout=10) as r:
+            d = json.load(r)
+    except urllib.error.HTTPError as e:
+        raise RuntimeError(f"settings {board} rejected: {e.code} {e.read()[:200]!r}") from e
+    if not d.get("ok", True):
+        raise RuntimeError(f"settings {board} rejected: {d}")
+    return d
 
 
 def sample(host):
