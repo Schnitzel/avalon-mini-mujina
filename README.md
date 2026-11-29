@@ -23,21 +23,20 @@ A3197S chips from Linux. Canaan's closed miner is removed.
   80 °C, a stalled fan, a PSU error or lost telemetry.
 - **Keeps your setup:** the miner's existing Wi-Fi and pool settings carry over.
 
-> **Status: beta, one unit.** Developed and tested on one Mini 3 (stock firmware
-> `Avalon_Mini3_release_2025022401`). It mines on a public pool with accepted shares and no hardware errors at
-> 300 MHz: about 28 TH/s at 483 W. There is **no downloadable image yet**: you build one from a backup of your
-> own miner, which also gives you the way back to stock. Writing a full image with `k230-flash` has not been
-> tested end to end yet; the parts were written and checked partition by partition. Everything here rewrites the
-> miner's flash. Back up first, and use it at your own risk.
+> **Status: beta, tested on one unit.** It has mined for a full night on one Mini 3 (stock firmware
+> `Avalon_Mini3_release_2025022401`): about 28 TH/s at 483 W, accepted shares, almost no hardware errors. Testers:
+> read [Known issues](#known-issues) first. Installing rewrites the miner's flash, so make the backup in step 1:
+> it's your way back to stock. Use it at your own risk.
 
 ## Contents
 
 - [How it works](#how-it-works)
 - [What you need](#what-you-need)
-- [Install](#install)
+- [Install](#install) and [known issues](#known-issues)
 - [Using it](#using-it)
 - [Performance](#performance)
 - [Updating and going back to stock](#updating-and-going-back-to-stock)
+- [Building from source](#building-from-source)
 - [Repository layout](#repository-layout)
 
 ## How it works
@@ -86,67 +85,101 @@ chain timing, the front panel, and how each piece was found.
 ## What you need
 
 - An **Avalon Mini 3** on stock firmware `Avalon_Mini3_release_2025022401`, already set up on Wi-Fi with Canaan's
-  app. The image keeps that Wi-Fi; this firmware has no Wi-Fi setup of its own yet.
+  app. The firmware keeps that Wi-Fi; it has no Wi-Fi setup of its own yet. The backup check in step 2 tells you
+  whether your miner's stock firmware is the tested one.
 - **USB burn cable:** the Mini 3's USB-A port to your computer's USB-A port. That's a USB-A to USB-C cable plus a
   USB-C (female) to USB-A (male) adapter.
-- **A computer** with Python 3 and Docker. Builds were done on macOS (Apple silicon); Linux works the same.
+- **A computer** with Python 3 and git, on macOS or Linux.
+- **From the [latest release](https://github.com/Schnitzel/avalon-mini-mujina/releases):**
+  `avalon-mini-mujina-<version>.kdimg`, `loader_spi_nand_read.bin` and `SHA256SUMS`.
 
 ## Install
 
-### 1. Back up the miner's flash
-
-The backup is your way back to stock, and the image is built from it. Canaan's kernel and root file system are
-not redistributed here.
-
-1. Unplug the Mini 3's power.
-2. Hold **BOOT0** on the controller board while plugging it back in. The miner is now in USB burn mode.
-3. Connect its USB-A port to the computer.
+Set up the tools once:
 
 ```sh
+git clone https://github.com/Schnitzel/avalon-mini-mujina.git && cd avalon-mini-mujina
 python3 -m venv tools/venv
 tools/venv/bin/pip install pyserial "git+https://github.com/kendryte/k230_flash_py@3cec8e2"
-build/loader/build.sh               # the burn loader with NAND read-back, built in Docker
-tools/venv/bin/python tools/k230_dump.py --loader tools/loaders/loader_spi_nand_read.bin \
-    --out captures/mini3_nand_stock.bin --verify
+shasum -a 256 -c SHA256SUMS --ignore-missing     # in the folder with the downloads
+```
+
+To put the miner in **USB burn mode**:
+1. Unplug its power.
+2. Hold **BOOT0** on the controller board while plugging the power back in.
+3. Connect its USB-A port to the computer.
+
+### 1. Back up the miner's flash
+
+In burn mode:
+
+```sh
+tools/venv/bin/python tools/k230_dump.py --loader <downloads>/loader_spi_nand_read.bin \
+    --out captures/mini3_backup.bin --verify
 ```
 
 This reads all 256 MiB twice and compares the reads.
-- **Loader:** the stock Canaan burn loader can't read flash. `build/loader/build.sh` builds Canaan's U-Boot with
-  the patch in `tools/loaders/`, which adds NAND read-back.
-- **Privacy:** the dump holds your Wi-Fi password and pool settings. Keep it private; `captures/` is git-ignored.
+- **Loader:** Canaan's own burn loader can't read flash; this one is their U-Boot with NAND read-back added (source:
+  `tools/loaders/kburn-spi-nand-read.patch`, built by `build/loader/build.sh`).
+- **Privacy:** the backup holds your Wi-Fi password and pool settings. Keep it private and never attach it to an
+  issue; `captures/` is git-ignored.
 
-### 2. Build the image
+### 2. Check the backup
 
 ```sh
-build/build-all.sh captures/mini3_nand_stock.bin 0.3.0
+tools/mini3_check_backup.py captures/mini3_backup.bin
 ```
 
-The script:
-- fetches mujina and mujina-ui;
-- cross-builds them and Dropbear as static riscv64 binaries in Docker;
-- writes `firmware/out/avalon-mini-mujina-0.3.0.kdimg` and checks it with `k230-flash`'s own parser.
-
-The root password defaults to `mujina`. Set your own with `ROOT_PASSWORD=… build/build-all.sh …`.
+| Result | What to do |
+|---|---|
+| `OK` | Go ahead |
+| `UNTESTED` | Your miner's bootloader or stock firmware differs from the tested one. Don't flash; open an issue with the output |
+| `BAD` | Make the backup again |
 
 ### 3. Flash it
 
-Put the miner in burn mode again: hold BOOT0 and plug in power. Then:
+Unplug, then enter burn mode again. Then:
 
 ```sh
-tools/venv/bin/k230-flash -m SPI_NAND firmware/out/avalon-mini-mujina-0.3.0.kdimg
+tools/venv/bin/k230-flash -m SPI_NAND <downloads>/avalon-mini-mujina-<version>.kdimg
 ```
 
-The image writes only the U-Boot environment, `linux`, `rootfs_ubi` and `app_ubi`. Your Wi-Fi and pool settings
-in `data` stay.
+The image writes only the U-Boot environment, `linux`, `rootfs_ubi` and `app_ubi`. Your Wi-Fi and pool settings in
+`data` stay.
 
 ### 4. First boot
 
-Power-cycle the miner normally, without BOOT0. On first boot:
+Unplug the USB cable and power-cycle the miner normally, without BOOT0. On first boot:
 - `start.sh` copies the pool URL, user and password from the stock settings into `/data/mujina/mujina.env`;
 - the fan spins up and the chain starts;
 - the display shows START and then the hash rate within about a minute.
 
-Find the miner's IP address in your router, or use the same one as before. Open `http://<miner-ip>/`.
+Find the miner's IP address in your router, or use the same one as before. Open `http://<miner-ip>/` and check the
+pool and worker under **Settings**. Then change the root password: `ssh root@<miner-ip>` (password `mujina`),
+then `passwd`.
+
+### Known issues
+
+- **Tested on one unit only.** Other units, or ones from a later production batch, may behave differently. Please
+  report what you see, including when it works.
+- **Wi-Fi must already be set up** with Canaan's app on the stock firmware. A miner with no Wi-Fi settings boots
+  without network access.
+- **No stock pool settings:** if the miner never had a pool set, mining starts with an empty worker name. Set the
+  pool in the web UI.
+- **SSH uses a default password** (`mujina`) on your local network. Change it, or log in with a key.
+- **Heater mode** depends on the intake sensor reading room air. Its accuracy across placements hasn't been
+  checked yet, and it has run for minutes, not days.
+- **Voltage and frequency settings** other than the default were measured on one unit only, so check
+  [Performance](#performance) before changing them.
+
+### Reporting a problem
+
+```sh
+ssh root@<miner-ip> mujina-report > report.txt
+```
+
+The report holds versions, settings without the pool password, hardware state and recent logs; Wi-Fi settings are
+not included. Open an [issue](https://github.com/Schnitzel/avalon-mini-mujina/issues/new/choose) and attach it.
 
 ## Using it
 
@@ -281,18 +314,37 @@ power is the PSU's hashboard reading. All points are in [`docs/PERFORMANCE.md`](
 
 ## Updating and going back to stock
 
-- **New version:** flash the new `.kdimg` the same way. `data` is never written, so settings, Wi-Fi and SSH keys
-  stay. To update only mujina and the web UI over Wi-Fi, without burn mode:
+- **New version:** flash the new release's `.kdimg` the same way. `data` is never written, so settings, Wi-Fi and
+  SSH keys stay. To update only mujina and the web UI over Wi-Fi, without burn mode:
   `tools/mini3_update_app.sh <miner-ip> firmware/out/avalon-mini-mujina-<ver>-app_ubi.bin`.
 - **Back to stock:** in burn mode, write the five changed partitions back from your backup. Each is read back
   and verified.
 
   ```sh
-  tools/venv/bin/python tools/k230_write.py --restore-stock --stock captures/mini3_nand_stock.bin
+  tools/venv/bin/python tools/k230_write.py --loader <downloads>/loader_spi_nand_read.bin \
+      --restore-stock --stock captures/mini3_backup.bin
   ```
 
   Single partitions work too: `--part linux --image <file>`. Flashing a Canaan stock image with their burning
   tool also gets you back. The one-session restore is new; until now, partitions were written one at a time.
+
+## Building from source
+
+Testers don't need this; the release has the image. Building needs Docker and a stock NAND backup, because Canaan's
+kernel and root file system come from the backup.
+
+```sh
+build/build-all.sh captures/mini3_backup.bin 0.3.0
+```
+
+The script:
+- fetches mujina and mujina-ui at the release's source tags (`SOURCE_REF=avalon-mini3` builds the development
+  branches instead);
+- cross-builds them and Dropbear as static riscv64 binaries;
+- writes `firmware/out/avalon-mini-mujina-0.3.0.kdimg` and checks it with `k230-flash`'s own parser.
+
+The root password defaults to `mujina`; set your own with `ROOT_PASSWORD=… build/build-all.sh …`. See
+[`firmware/README.md`](firmware/README.md) for what each partition contains.
 
 ## Repository layout
 
@@ -303,6 +355,7 @@ power is the PSU's hashboard reading. All points are in [`docs/PERFORMANCE.md`](
 | `build/` | Docker builds: mujina cross-build (static riscv64 musl), Dropbear, UBI tools, the burn loader (`build/loader/build.sh`) |
 | `docs/` | Hardware map, display renders, performance notes |
 | `tools/k230_dump.py`, `tools/k230_write.py` | Back up / write SPI NAND over USB burn mode, verified by read-back |
+| `tools/mini3_check_backup.py` | Check a backup before flashing: complete, and the tested stock bootloader |
 | `tools/mini3_update_app.sh` | Update mujina and the web UI over SSH |
 | `tools/mini3_status.sh`, `tools/mini3_monitor.py` | One-line status; overnight CSV log with alerts |
 | `tools/mini3_sweep.py`, `tools/mini3_intake_test.py` | Frequency sweep; intake-sensor check, mining against idle |

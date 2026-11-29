@@ -25,3 +25,23 @@ build/mujina-cross/libudev_stub.c is from aadhi1014/nano-mujina (GPL-3.0).
 
 tools/loaders/kburn-spi-nand-read.patch is a patch to Canaan's U-Boot
 (github.com/canmv-k230/u-boot, GPL-2.0).
+
+Firmware images (.kdimg) published with releases contain, besides
+avalon-mini-mujina's own files:
+
+- mujina (https://github.com/Schnitzel/mujina, tag
+  avalon-mini-mujina-v<version>): GPL-3.0-or-later.
+- mujina-ui (https://github.com/RY3T/mujina-ui, same tag): GPL-3.0-or-later.
+- Dropbear 2024.86 (https://matt.ucc.asn.au/dropbear/): MIT-style license;
+  built by build/dropbear/build.sh.
+- Canaan's stock Linux kernel (5.10, GPL-2.0) and Buildroot root file system
+  (various licenses, including GPL), unmodified apart from the device tree,
+  /etc/init.d/rcS, the root password and the files above. Kernel and
+  Buildroot sources: Canaan's K230 SDK,
+  https://github.com/kendryte/k230_sdk and
+  https://github.com/Canaan-Creative/canaan_sdk_for_linux.
+
+The burn loader published with releases (loader_spi_nand_read.bin) is
+Canaan's U-Boot (GPL-2.0, https://github.com/canmv-k230/u-boot, a22d631)
+with tools/loaders/kburn-spi-nand-read.patch; build/loader/build.sh
+rebuilds it.

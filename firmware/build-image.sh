@@ -70,4 +70,4 @@ python3 $R/firmware/kdimg.py $out/$name.kdimg "$name" \
 	linux:0xa00000:0x800000:$W/linux.bin \
 	rootfs_ubi:0x1200000:0x3000000:$W/rootfs.bin \
 	app_ubi:0x4200000:0xc00000:$W/app.bin
-(cd $out && sha256sum $name* > $name.SHA256SUMS && cat $name.SHA256SUMS)
+(cd $out && sha256sum $name.kdimg $name-uboot_env.bin $name-linux.bin $name-rootfs_ubi.bin $name-app_ubi.bin > $name.SHA256SUMS && cat $name.SHA256SUMS)

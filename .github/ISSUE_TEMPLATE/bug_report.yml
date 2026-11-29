@@ -1,0 +1,53 @@
+name: Bug report
+description: Something went wrong on a Mini 3 running avalon-mini-mujina
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for testing! Please never paste your Wi-Fi password or your NAND backup here.
+  - type: input
+    id: version
+    attributes:
+      label: Firmware version
+      description: Shown at the top of the report (`avalon-mini-mujina 0.3.0`)
+    validations:
+      required: true
+  - type: dropdown
+    id: stage
+    attributes:
+      label: When did it happen?
+      options:
+        - Backup (k230_dump.py)
+        - Backup check (mini3_check_backup.py)
+        - Flashing (k230-flash)
+        - First boot
+        - Mining
+        - Heater mode
+        - Display or touch pads
+        - Web UI or settings
+        - Going back to stock
+        - Other
+    validations:
+      required: true
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened, and what did you expect?
+    validations:
+      required: true
+  - type: textarea
+    id: report
+    attributes:
+      label: Report
+      description: |
+        If the miner is up: `ssh root@<miner-ip> mujina-report > report.txt` and attach report.txt
+        (drag it into this box). It leaves out the pool password and Wi-Fi settings.
+        For backup or flashing problems, paste the tool's full output instead.
+    validations:
+      required: true
+  - type: textarea
+    id: environment
+    attributes:
+      label: Setup
+      description: Room temperature, where the miner sits, anything unusual about the unit
