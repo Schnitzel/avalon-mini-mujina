@@ -14,7 +14,11 @@ means the device is not in the state we think it is; --force overrides.
     k230_write.py --loader loaders/loader_spi_nand_read.bin \\
         --part rootfs_ubi --image ../build/out/rootfs_mod_48M.bin
 
-Restore stock:  --part rootfs_ubi --image ../extract/rootfs_ubi.bin --force
+Back to stock: write every partition the avalon-mini-mujina image changes
+(uboot_env_a/b, linux, rootfs_ubi, app_ubi) back from the stock dump, in one
+session:
+
+    k230_write.py --restore-stock [--stock ../captures/mini3_nand_stock.bin]
 """
 
 import argparse
@@ -77,28 +81,48 @@ def sha(d: bytes) -> str:
     return hashlib.sha256(d).hexdigest()
 
 
+RESTORE = ["uboot_env_a", "uboot_env_b", "linux", "rootfs_ubi", "app_ubi"]
+
+
 def main() -> int:
     here = os.path.dirname(os.path.abspath(__file__))
     ap = argparse.ArgumentParser()
-    ap.add_argument("--part", required=True, choices=sorted(PARTS))
-    ap.add_argument("--image", required=True)
+    ap.add_argument("--part", choices=sorted(PARTS))
+    ap.add_argument("--image")
+    ap.add_argument("--restore-stock", action="store_true",
+                    help=f"write {', '.join(RESTORE)} back from the stock dump")
     ap.add_argument("--stock", default=os.path.join(here, "..", "captures", "mini3_nand_stock.bin"))
     ap.add_argument("--loader", default=os.path.join(here, "loaders", "loader_spi_nand_read.bin"))
     ap.add_argument("--wait", type=int, default=120)
     ap.add_argument("--force", action="store_true", help="write even if the partition matches neither stock nor image")
     args = ap.parse_args()
+    if args.restore_stock == bool(args.part or args.image) or (args.part is None) != (args.image is None):
+        ap.error("give either --part and --image, or --restore-stock")
 
-    offset, size = PARTS[args.part]
-    image = open(args.image, "rb").read()
-    if len(image) != size:
-        print(f"image is {len(image)} bytes, partition {args.part} is {size}: pad it to the exact size")
-        return 1
-    with open(args.stock, "rb") as f:
-        f.seek(offset)
-        stock = f.read(size)
-    print(f"{args.part} @ 0x{offset:08x} +0x{size:x}")
-    print(f"  image {sha(image)}  {args.image}")
-    print(f"  stock {sha(stock)}")
+    def stock_of(part):
+        offset, size = PARTS[part]
+        with open(args.stock, "rb") as f:
+            f.seek(offset)
+            d = f.read(size)
+        assert len(d) == size, f"stock dump too short for {part}"
+        return d
+
+    # (part, image, stock, is_restore)
+    jobs = []
+    if args.restore_stock:
+        jobs = [(p, stock_of(p), stock_of(p), True) for p in RESTORE]
+    else:
+        image = open(args.image, "rb").read()
+        size = PARTS[args.part][1]
+        if len(image) != size:
+            print(f"image is {len(image)} bytes, partition {args.part} is {size}: pad it to the exact size")
+            return 1
+        jobs = [(args.part, image, stock_of(args.part), False)]
+    for part, image, stock, _ in jobs:
+        offset, size = PARTS[part]
+        print(f"{part} @ 0x{offset:08x} +0x{size:x}")
+        print(f"  image {sha(image)}  {'stock' if args.restore_stock else args.image}")
+        print(f"  stock {sha(stock)}")
 
     c = connect(args.loader, args.wait)
     if c is None:
@@ -110,29 +134,32 @@ def main() -> int:
         print(f"unexpected geometry: erase {b.erase_size} page {b.blk_sz}")
         return 1
 
-    print("reading current partition...")
-    cur = read_range(b, offset, size)
-    print(f"  now   {sha(cur)}")
-    if cur == image:
-        print("partition already holds the image; nothing to write")
-        release_device(dev)
-        return 0
-    if cur != stock and not args.force:
-        print("partition matches neither stock nor the image; refusing (use --force)")
-        return 1
-
-    print(f"writing {size >> 20} MiB (erase + program, one block per transfer)...")
-    write_range(b, offset, image)
-    print("reading back...")
-    back = read_range(b, offset, size)
-    print(f"  back  {sha(back)}")
+    rc = 0
+    for part, image, stock, restore in jobs:
+        offset, size = PARTS[part]
+        print(f"== {part}: reading current partition...")
+        cur = read_range(b, offset, size)
+        print(f"  now   {sha(cur)}")
+        if cur == image:
+            print("  already holds the image; nothing to write")
+            continue
+        if cur != stock and not restore and not args.force:
+            print("  matches neither stock nor the image; refusing (use --force)")
+            rc = 1
+            break
+        print(f"  writing {size >> 10} KiB (erase + program, one block per transfer)...")
+        write_range(b, offset, image)
+        print("  reading back...")
+        back = read_range(b, offset, size)
+        print(f"  back  {sha(back)}")
+        if back != image:
+            bad = next(i for i in range(0, size, 2048) if back[i:i + 2048] != image[i:i + 2048])
+            print(f"  VERIFY FAILED: first differing page at partition offset 0x{bad:x}")
+            rc = 2
+            break
+        print("  WRITE OK, read-back verified")
     release_device(dev)
-    if back != image:
-        bad = next(i for i in range(0, size, 2048) if back[i:i + 2048] != image[i:i + 2048])
-        print(f"VERIFY FAILED: first differing page at partition offset 0x{bad:x}")
-        return 2
-    print("WRITE OK, read-back verified")
-    return 0
+    return rc
 
 
 if __name__ == "__main__":
