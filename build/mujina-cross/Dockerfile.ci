@@ -1,0 +1,2 @@
+FROM docker.io/library/rust:1.94-bookworm
+RUN apt-get update && apt-get install -y --no-install-recommends libudev-dev pkg-config && rm -rf /var/lib/apt/lists/* && rustup component add rustfmt clippy
