@@ -1,69 +1,323 @@
 # avalon-mini-mujina
 
-Open-source firmware for the **Canaan Avalon Mini 3**: [mujina](https://github.com/256foundation/mujina)
-running directly on the miner's own K230 controller, driving its 66 A3197S chips
-from Linux.
+Open-source firmware for the **Canaan Avalon Mini 3**. [mujina](https://github.com/256foundation/mujina), the
+256 Foundation's open-source Bitcoin miner, runs directly on the Mini 3's own K230 controller and drives its 66
+A3197S chips from Linux. Canaan's closed miner is removed.
 
-> **Status: work in progress.** mujina mines on a Mini 3 at 300 MHz: about 27 TH/s,
-> 480 W, no hardware errors, accepted shares on a pool. A flashable firmware image
-> is not released yet. Everything here changes the miner's flash; keep a backup.
+<p>
+<img src="docs/display/mining-hashrate.png" width="24%" alt="Display: 28 TH">
+<img src="docs/display/mining-power.png" width="24%" alt="Display: 483 W">
+<img src="docs/display/heater-room.png" width="24%" alt="Display: heater, 21 °C room, heating bar">
+<img src="docs/display/heater-target.png" width="24%" alt="Display: editing the heater target, 21.5">
+</p>
+
+- **Two modes:**
+  - **Mining:** runs all the time at a set chip frequency.
+  - **Heater:** a thermostat on the intake-air sensor that holds a room temperature you set and turns the hashboard
+    off when the room is warm enough.
+- **A readable front display:** large numbers, one value per page, instead of the stock scrolling text.
+- **Both touch pads work:** pages, display on/off, pause, mode switch, and setting the heater target.
+- **Web UI and API:** status, live logs, and pool and board settings, most of which apply without a restart.
+- **SSH and scp** on the miner.
+- **Safety trips in both modes:** the hashboard PSU is switched off on over-power, chip over 95 °C, hashboard over
+  80 °C, a stalled fan, a PSU error or lost telemetry.
+- **Keeps your setup:** the miner's existing Wi-Fi and pool settings carry over.
+
+> **Status: beta, one unit.** Developed and tested on one Mini 3 (stock firmware
+> `Avalon_Mini3_release_2025022401`). It mines on a public pool with accepted shares and no hardware errors at
+> 300 MHz: about 28 TH/s at 483 W. There is **no downloadable image yet**: you build one from a backup of your
+> own miner, which also gives you the way back to stock. Writing a full image with `k230-flash` has not been
+> tested end to end yet; the parts were written and checked partition by partition. Everything here rewrites the
+> miner's flash. Back up first, and use it at your own risk.
+
+## Contents
+
+- [How it works](#how-it-works)
+- [What you need](#what-you-need)
+- [Install](#install)
+- [Using it](#using-it)
+- [Performance](#performance)
+- [Updating and going back to stock](#updating-and-going-back-to-stock)
+- [Repository layout](#repository-layout)
 
 ## How it works
 
-The stock firmware splits the job across the K230's two cores. Linux runs the pool
-client and the PSU, fan and UI, and an RT-Smart core runs Canaan's encrypted
-`asic_miner` on the chip UART. Like Canaan's own newer
-[canaan_sdk_for_linux](https://github.com/Canaan-Creative/canaan_sdk_for_linux),
-this project drops the second core. Linux owns the chain directly, and mujina drives
-it:
+The Mini 3's controller is a Kendryte K230, a dual-core RISC-V chip. The stock firmware splits the work:
 
-- **Kernel device tree:** UART3 and GPIO31 are enabled, and UART3 runs from a
-  96 MHz clock, which 4.8 Mbaud needs. The kernel itself is stock.
-  See `scripts/k230_linux_part.py`.
-- **U-Boot:** `k230_boot auto linux` instead of `auto_boot`, so the RT-Smart core
-  is never started and Linux gets the UART3 interrupt.
-- **rcS:** in `mujina-chain` mode, Canaan's miner is not started. The PSU is switched
-  off at boot, the fan starts, and Wi-Fi comes up from the miner's existing settings.
-- **mujina:** the A3197S driver and the Avalon Mini 3 board live on the
-  [`avalon-mini3` branch of Schnitzel/mujina](https://github.com/Schnitzel/mujina/tree/avalon-mini3).
+- **Linux** runs the pool client, PSU, fan and UI.
+- **An RT-Smart core** runs Canaan's encrypted `asic_miner`, which owns the chip UART.
 
-[`docs/MINI3_HARDWARE.md`](docs/MINI3_HARDWARE.md) has the full hardware map: flash
-layout, pins, I2C devices, PSU and hashboard-MCU registers, chain reset timing, UART
-clocks, and every measurement so far.
+This firmware never starts the second core. Linux owns the ASIC chain directly, the same approach as Canaan's own
+newer [canaan_sdk_for_linux](https://github.com/Canaan-Creative/canaan_sdk_for_linux), and mujina drives it:
 
-## Layout
+```
+ pool ──stratum── mujina-minerd ─┬─ A3197S driver ── /dev/ttyS3 (UART3, 4.8 Mbaud) ── 66 × A3197S
+   (Wi-Fi)        (Rust, static) ├─ PSU (I2C0) · hashboard MCU (I2C3) · fan PWM + tach
+                                 ├─ intake NTC (ADC) · 22×13 LED matrix · touch pads
+ browser ── :80 ── mujina-ui ────┘  (mujina API on localhost:7785)
+```
 
-| Path | What |
+| Flash partition | What changes |
 |---|---|
-| `docs/` | Hardware map and findings |
-| `tools/k230_dump.py`, `tools/k230_write.py` | Back up / write the SPI NAND over USB burn mode (read-back verified) |
-| `tools/loaders/` | Patch to Canaan's U-Boot burn loader, adding the NAND read-back that the stock loader lacks |
-| `tools/console.py`, `tools/mini3_run.sh`, `tools/mini3_push.py` | Serial console bridge, run commands, copy files over the console |
-| `tools/a3197s/` | Chain bring-up tools: enumeration, pin sampler, fan probe, a hashing test on Canaan's SDK HAL, and the golden-trace generator for mujina's tests |
-| `scripts/` | Dump analysis, `linux` partition unpack/repack, logic-analyser helpers |
-| `build/` | Docker builds: U-Boot loader, UBI rootfs rebuild, mujina cross-build (static riscv64 musl) |
+| U-Boot environment | `bootcmd=… k230_boot auto linux`, so the RT-Smart core is never started |
+| `linux` | Stock kernel. Its device tree enables UART3 and GPIO31 and gives UART3 the 96 MHz clock that 4.8 Mbaud needs |
+| `rootfs_ubi` | Stock Buildroot system with a new `/etc/init.d/rcS`, Dropbear SSH, and a root password |
+| `app_ubi` | Replaced: `mujina-minerd`, `mujina-ui` and the service script `start.sh` |
+| SPL, U-Boot, `rtt`, `data` | Untouched. `data` keeps your Wi-Fi and pool settings |
 
-## Back up first
+At boot, `rcS` switches the hashboard PSU off, starts the fan, brings up Wi-Fi with the miner's existing settings,
+starts SSH and runs `start.sh`. That script keeps the settings file `/data/mujina/mujina.env`, starts the web UI,
+and supervises `mujina-minerd`. If mujina stops for any reason, the PSU is switched off.
 
-Hold **BOOT0** while powering on. Connect the Mini 3's **USB-A** port to a computer
-with an A-to-C cable plus a C(f)-to-A(m) adapter into a USB-A host port. Then:
+The mujina side lives on the
+[`avalon-mini3` branch of Schnitzel/mujina](https://github.com/Schnitzel/mujina/tree/avalon-mini3), in small commits
+on top of upstream:
+
+- the A3197S driver, tested byte for byte against Canaan's C HAL;
+- the Mini 3 board;
+- Linux I2C, the PSU and hashboard-MCU drivers;
+- run-time frequency control;
+- the settings API.
+
+The web UI is [mujina-ui](https://github.com/RY3T/mujina-ui), `settings` branch.
+[`docs/MINI3_HARDWARE.md`](docs/MINI3_HARDWARE.md) is the full hardware map: flash layout, pins, I2C registers,
+chain timing, the front panel, and how each piece was found.
+
+## What you need
+
+- An **Avalon Mini 3** on stock firmware `Avalon_Mini3_release_2025022401`, already set up on Wi-Fi with Canaan's
+  app. The image keeps that Wi-Fi; this firmware has no Wi-Fi setup of its own yet.
+- **USB burn cable:** the Mini 3's USB-A port to your computer's USB-A port. That's a USB-A to USB-C cable plus a
+  USB-C (female) to USB-A (male) adapter.
+- **A computer** with Python 3 and Docker. Builds were done on macOS (Apple silicon); Linux works the same.
+
+## Install
+
+### 1. Back up the miner's flash
+
+The backup is your way back to stock, and the image is built from it. Canaan's kernel and root file system are
+not redistributed here.
+
+1. Unplug the Mini 3's power.
+2. Hold **BOOT0** on the controller board while plugging it back in. The miner is now in USB burn mode.
+3. Connect its USB-A port to the computer.
 
 ```sh
-python3 -m venv tools/venv && tools/venv/bin/pip install k230-flash pyserial
-# build the read-capable loader (see tools/loaders/ and build/Dockerfile.uboot), then:
+python3 -m venv tools/venv
+tools/venv/bin/pip install pyserial "git+https://github.com/kendryte/k230_flash_py@3cec8e2"
+build/loader/build.sh               # the burn loader with NAND read-back, built in Docker
 tools/venv/bin/python tools/k230_dump.py --loader tools/loaders/loader_spi_nand_read.bin \
     --out captures/mini3_nand_stock.bin --verify
 ```
 
-The dump contains your Wi-Fi and pool settings. Keep it private (`captures/` is
-git-ignored).
+This reads all 256 MiB twice and compares the reads.
+- **Loader:** the stock Canaan burn loader can't read flash. `build/loader/build.sh` builds Canaan's U-Boot with
+  the patch in `tools/loaders/`, which adds NAND read-back.
+- **Privacy:** the dump holds your Wi-Fi password and pool settings. Keep it private; `captures/` is git-ignored.
+
+### 2. Build the image
+
+```sh
+build/build-all.sh captures/mini3_nand_stock.bin 0.3.0
+```
+
+The script:
+- fetches mujina and mujina-ui;
+- cross-builds them and Dropbear as static riscv64 binaries in Docker;
+- writes `firmware/out/avalon-mini-mujina-0.3.0.kdimg` and checks it with `k230-flash`'s own parser.
+
+The root password defaults to `mujina`. Set your own with `ROOT_PASSWORD=… build/build-all.sh …`.
+
+### 3. Flash it
+
+Put the miner in burn mode again: hold BOOT0 and plug in power. Then:
+
+```sh
+tools/venv/bin/k230-flash -m SPI_NAND firmware/out/avalon-mini-mujina-0.3.0.kdimg
+```
+
+The image writes only the U-Boot environment, `linux`, `rootfs_ubi` and `app_ubi`. Your Wi-Fi and pool settings
+in `data` stay.
+
+### 4. First boot
+
+Power-cycle the miner normally, without BOOT0. On first boot:
+- `start.sh` copies the pool URL, user and password from the stock settings into `/data/mujina/mujina.env`;
+- the fan spins up and the chain starts;
+- the display shows START and then the hash rate within about a minute.
+
+Find the miner's IP address in your router, or use the same one as before. Open `http://<miner-ip>/`.
+
+## Using it
+
+### Web UI and settings
+
+`http://<miner-ip>/` shows:
+- hash rate, power, temperatures, fan speed and shares;
+- live logs;
+- pause and resume;
+- a **Settings** card with the pool URL, worker and password, plus the board settings below.
+
+Settings marked *live* apply within about 5 seconds. Pool settings and voltage restart mujina, and it
+mines again within about a minute.
+
+| Setting | Range | Default | Live | What it does |
+|---|---|---|---|---|
+| `mode` | mining, heater | mining | yes | Always on, or thermostat |
+| `frequency_mhz` | 100–500 MHz, step 10 | 300 | yes | Chip frequency; in heater mode the maximum |
+| `heater_target_c` | 5–30 °C, step 0.5 | 21 | yes | Room temperature the heater holds |
+| `heater_min_frequency_mhz` | 100–400 MHz | 150 | yes | Lowest frequency the heater turns down to before it switches off |
+| `display_brightness_pct` | 0–100 % | 40 | yes | LED brightness; 0 turns the display off |
+| `display_page_seconds` | 0–60 s | 8 | yes | Page rotation; 0 means pages change only on a touch |
+| `voltage_cv` | 19.50–21.50 V, in 10 mV | 2100 | no | Hashboard rail voltage |
+
+The same settings are on the API, which the UI proxies:
+
+```sh
+curl http://<miner-ip>/api/settings
+curl -X PUT -H 'Content-Type: application/json' \
+     -d '{"board": {"mode": 1, "heater_target_c": 21.5}}' http://<miner-ip>/api/settings
+curl -X PUT -H 'Content-Type: application/json' \
+     -d '{"pool_url": "stratum+tcp://pool.256foundation.org:3333", "pool_user": "<npub or address>.<worker>"}' \
+     http://<miner-ip>/api/settings
+```
+
+Choices such as `mode` are sent as their index: 0 is mining, 1 is heater. Everything is stored in
+`/data/mujina/mujina.env`, which you can also edit over SSH.
+
+### Heater mode
+
+The intake-air sensor, a 100 kΩ NTC behind the front grille, measures the room. The thermostat:
+
+| Room temperature | What the miner does |
+|---|---|
+| More than 0.5 °C below target | Full power, at `frequency_mhz` |
+| Within ±0.5 °C of the target | Frequency scales down toward `heater_min_frequency_mhz` to hold it |
+| More than 0.5 °C above target | Turns off: PSU off, fan at idle, silent. Restarts when the room falls 0.3 °C below target |
+
+It runs at least 5 minutes and stays off at least 3 minutes, so it doesn't cycle. If the sensor fails, it stops
+heating. All safety trips stay active. At the default 150 MHz minimum it draws about 270 W; at 300 MHz, about
+480 W.
+
+### Display and touch pads
+
+Pages rotate every `display_page_seconds`. A dot row at the bottom shows which page is on. Colour shows state:
+- **Chip temperature:** green below 70 °C, amber up to 85 °C, red above.
+- **Room temperature in heater mode:** orange while heating, blue while idle.
+
+| Mining | | | |
+|---|---|---|---|
+| ![](docs/display/mining-hashrate.png) hash rate, TH/s | ![](docs/display/mining-power.png) power, W | ![](docs/display/mining-chip.png) hottest chip | ![](docs/display/mining-room.png) room (intake) |
+
+| Heater | | | |
+|---|---|---|---|
+| ![](docs/display/heater-room.png) room, with heating output as the bottom bar | ![](docs/display/heater-target-page.png) target | ![](docs/display/heater-idle.png) warm enough, off | ![](docs/display/heater-target.png) editing the target |
+
+| States | | | |
+|---|---|---|---|
+| ![](docs/display/starting.png) chain starting | ![](docs/display/fault.png) safety trip (HOT, FAN, PWR, PSU) | ![](docs/display/mode-heat.png) mode switched | |
+
+The two touch pads sit next to the display. Pad 1 is KEY_UP and pad 2 is KEY_RIGHT, the same as in the stock firmware.
+
+| Pad | Click | Double click | Hold 2 s |
+|---|---|---|---|
+| 1 ("power") | Display on/off | | Pause / resume mining |
+| 2 ("function") | Next page | Switch mining ↔ heater | Heater: edit the target |
+
+While editing the target, pad 1 lowers it and pad 2 raises it by 0.5 °C. It saves after 5 seconds without a touch.
+Changes made on the pads are saved to the settings file like changes from the web UI. Any touch wakes a display
+that was switched off.
+
+### SSH
+
+```sh
+ssh root@<miner-ip>                     # password: mujina, unless you set ROOT_PASSWORD
+scp -O file root@<miner-ip>:/tmp/       # -O: Dropbear has no SFTP server
+```
+
+Change the password with `passwd`, or log in with a key: put your public key in
+`/data/dropbear/authorized_keys`, which survives firmware updates and is installed at boot. Host keys live in
+`/data/dropbear`.
+
+Useful on the miner:
+
+```sh
+tail -f /var/log/mujina-minerd.log      # mujina's log, kept under 4 MB in RAM
+cat /data/mujina/mujina.env             # settings
+i2ctransfer -f -y 0 w1@0x2c 0x02 r1     # PSU state: 0x00 = off
+```
+
+### Safety
+
+Safety is handled at several levels:
+- **mujina's board monitor** checks power, PSU status, chip and hashboard temperatures, and fan speed every second.
+  A trip switches the PSU off directly over I2C and shows STOP on the display. Mining stays off until mujina
+  restarts.
+- **The service script** switches the PSU off whenever mujina exits.
+- **At boot**, `rcS` switches it off before anything else, so a warm reboot can't leave the chips running.
+- **The fan curve** follows the hottest chip: 40 % at 55 °C, rising to 100 % at 75 °C.
+
+The power trip, the heater's off and on cycle, and the PSU-off paths were tested on the hardware. Over-temperature
+and fan stall use the same trip path but haven't been forced on hardware.
+
+## Performance
+
+Measured on one Mini 3 with intake air at 20–23 °C. Hash rate is from the chips' own share counter over 8 minutes;
+power is the PSU's hashboard reading. All points are in [`docs/PERFORMANCE.md`](docs/PERFORMANCE.md).
+
+| Setting | Hash rate | Power | Efficiency | Hottest chip |
+|---|---|---|---|---|
+| 19.5 V, 250 MHz (most efficient) | 21.0 TH/s | 326 W | 15.5 J/TH | 52 °C |
+| 20.0 V, 300 MHz | 26.3 TH/s | 412 W | 15.7 J/TH | 57 °C |
+| **21.0 V, 300 MHz (default)** | **28.5 TH/s** | **487 W** | **17.1 J/TH** | **61 °C** |
+| 21.0 V, 400 MHz | 35.1 TH/s | 600 W | 17.1 J/TH | 64 °C |
+| 21.5 V, 450 MHz (most hash rate) | 38.2 TH/s | 703 W | 18.4 J/TH | 68 °C |
+
+- **Lower voltage is more efficient,** but each voltage has a frequency ceiling. Above it, the hash rate stops
+  rising while power keeps climbing.
+- **At the default 21.0 V, 400 MHz is as efficient as 300 MHz** and gives 23 % more hash rate.
+- **Hardware errors** stayed under 0.03 % everywhere.
+- **For comparison,** the stock firmware's top mode is about 40 TH/s.
+
+## Updating and going back to stock
+
+- **New version:** flash the new `.kdimg` the same way. `data` is never written, so settings, Wi-Fi and SSH keys
+  stay. To update only mujina and the web UI over Wi-Fi, without burn mode:
+  `tools/mini3_update_app.sh <miner-ip> firmware/out/avalon-mini-mujina-<ver>-app_ubi.bin`.
+- **Back to stock:** in burn mode, write the five changed partitions back from your backup. Each is read back
+  and verified.
+
+  ```sh
+  tools/venv/bin/python tools/k230_write.py --restore-stock --stock captures/mini3_nand_stock.bin
+  ```
+
+  Single partitions work too: `--part linux --image <file>`. Flashing a Canaan stock image with their burning
+  tool also gets you back. The one-session restore is new; until now, partitions were written one at a time.
+
+## Repository layout
+
+| Path | What |
+|---|---|
+| `build/build-all.sh` | One-command build: sources, cross-builds, image |
+| `firmware/` | Image builder (`build.sh`, `build-image.sh`, `kdimg.py`), `rootfs/rcS`, `app/mujina/start.sh` |
+| `build/` | Docker builds: mujina cross-build (static riscv64 musl), Dropbear, UBI tools, the burn loader (`build/loader/build.sh`) |
+| `docs/` | Hardware map, display renders, performance notes |
+| `tools/k230_dump.py`, `tools/k230_write.py` | Back up / write SPI NAND over USB burn mode, verified by read-back |
+| `tools/mini3_update_app.sh` | Update mujina and the web UI over SSH |
+| `tools/mini3_status.sh`, `tools/mini3_monitor.py` | One-line status; overnight CSV log with alerts |
+| `tools/mini3_sweep.py`, `tools/mini3_intake_test.py` | Frequency sweep; intake-sensor check, mining against idle |
+| `tools/console.py`, `tools/mini3_run.sh`, `tools/mini3_push.py` | Serial console bridge and helpers, used during bring-up |
+| `tools/a3197s/` | Chain bring-up tools and the golden-trace generator for mujina's tests |
+| `scripts/` | Dump analysis, `linux` partition unpack/repack, logic-analyser helpers |
 
 ## Credits
 
 - [256 Foundation / mujina](https://github.com/256foundation/mujina): the miner.
-- [Canaan canaan_sdk_for_linux](https://github.com/Canaan-Creative/canaan_sdk_for_linux)
-  (MIT): the A3197S HAL that mujina's driver ports and is tested against byte for byte.
-- [aadhi1014/nano-mujina](https://github.com/aadhi1014/nano-mujina) and
-  mini3-mujina: earlier reverse engineering of the Nano 3S and Mini 3.
+- [mujina-ui](https://github.com/RY3T/mujina-ui): the web UI.
+- [Canaan canaan_sdk_for_linux](https://github.com/Canaan-Creative/canaan_sdk_for_linux) (MIT): the A3197S HAL. The
+  mujina driver ports it and is tested against it byte for byte.
+- [aadhi1014/nano-mujina](https://github.com/aadhi1014/nano-mujina) and mini3-mujina: earlier reverse engineering
+  of the Nano 3S and Mini 3.
+- [Dropbear](https://matt.ucc.asn.au/dropbear/dropbear.html): SSH.
 
 License: GPL-3.0-or-later. See [NOTICE](NOTICE) for MIT-licensed parts.
