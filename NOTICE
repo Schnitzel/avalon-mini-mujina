@@ -1,0 +1,27 @@
+avalon-mini-mujina is licensed under the GNU General Public License,
+version 3 or later (see LICENSE).
+
+Parts are derived from MIT-licensed code by Canaan Creative Co., Ltd.
+(https://github.com/Canaan-Creative/canaan_sdk_for_linux):
+
+- tools/a3197s/crc8_table.inc: the A3197S link CRC-8 table.
+- tools/a3197s/a3197s_enum.c, tools/a3197s/hashtest/*: frame layout and
+  command sequences follow the SDK's A3197S HAL; hashtest links the SDK
+  sources, unmodified, at build time.
+
+  MIT License, Copyright (c) 2026, Canaan Creative Co., Ltd.
+  Permission is hereby granted, free of charge, to any person obtaining a
+  copy of this software and associated documentation files (the
+  "Software"), to deal in the Software without restriction, including
+  without limitation the rights to use, copy, modify, merge, publish,
+  distribute, sublicense, and/or sell copies of the Software, and to
+  permit persons to whom the Software is furnished to do so, subject to
+  the following conditions: The above copyright notice and this
+  permission notice shall be included in all copies or substantial
+  portions of the Software. THE SOFTWARE IS PROVIDED "AS IS", WITHOUT
+  WARRANTY OF ANY KIND.
+
+build/mujina-cross/libudev_stub.c is from aadhi1014/nano-mujina (GPL-3.0).
+
+tools/loaders/kburn-spi-nand-read.patch is a patch to Canaan's U-Boot
+(github.com/canmv-k230/u-boot, GPL-2.0).

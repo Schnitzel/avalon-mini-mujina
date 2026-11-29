@@ -1,0 +1,25 @@
+# Never publish: your NAND backup holds Wi-Fi and pool credentials.
+captures/
+*.bin
+!tools/loaders/*.patch
+# Canaan firmware extracted from a dump (not ours to redistribute)
+extract/
+# Third-party checkouts and the mujina fork (github.com/Schnitzel/mujina)
+refs/
+mujina/
+build/k230-uboot/
+# Build outputs
+build/out/
+build/linux_stock/
+build/linux_mod/
+firmware/out/
+tools/a3197s/a3197s_enum
+tools/a3197s/fanprobe
+tools/a3197s/pinsniff
+tools/a3197s/hashtest/hashtest
+# Local tooling
+tools/venv/
+tools/sigrok-cli-*/
+__pycache__/
+*.pyc
+.DS_Store
