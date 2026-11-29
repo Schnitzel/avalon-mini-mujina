@@ -1,0 +1,54 @@
+#!/bin/sh
+# avalon-mini-mujina rcS (replaces the stock /etc/init.d/rcS).
+#
+# Linux owns the ASIC chain (UART3 + GPIO31); the RT-Smart core is not
+# started (U-Boot: k230_boot auto linux) and Canaan's miner is not installed.
+
+# Nothing controls the PSU or the fan until mujina starts, and a warm reboot
+# can leave the PSU on with the chips running: switch it off and start the fan
+# before anything else.
+for i in 1 2 3 4 5; do
+	i2ctransfer -f -y 0 w2@0x2c 0x02 0x00 2>/dev/null &&
+		[ "$(i2ctransfer -f -y 0 w1@0x2c 0x02 r1 2>/dev/null)" = 0x00 ] && break
+	sleep 0.2
+done
+echo "avalon-mini-mujina: PSU off ($(i2ctransfer -f -y 0 w1@0x2c 0x02 r1 2>&1))"
+P=/sys/class/pwm/pwmchip0
+[ -d $P/pwm3 ] || echo 3 > $P/export
+echo 40000 > $P/pwm3/period; echo 16000 > $P/pwm3/duty_cycle; echo 1 > $P/pwm3/enable
+# UART3 (ASIC link) core clock /1 = 96 MHz (SYSCTL 0x9110002C [11:9], bit 31 =
+# write enable), matching the uart3-clk96 node in the kernel device tree.
+v=$(devmem 0x9110002C 32); devmem 0x9110002C 32 $(( (v & ~(7 << 9)) | (1 << 31) ))
+
+# Start all init scripts in /etc/init.d in numerical order.
+for i in /etc/init.d/S??* ;do
+	[ ! -f "$i" ] && continue
+	case "$i" in
+	*.sh) ( trap - INT QUIT TSTP; set start; . $i ) ;;
+	*) $i start ;;
+	esac
+done
+
+ubiattach /dev/ubi_ctrl -m 9
+mkdir -p /mntapp
+mount -t ubifs /dev/ubi1_0 /mntapp
+
+mkdir -p /data
+ubiattach /dev/ubi_ctrl -m 10
+mount -t ubifs /dev/ubi2_0 /data
+
+/etc/user_permission_chg.sh
+
+# Wi-Fi with the miner's existing settings (stock mm_miner normally does this).
+if [ -f /data/userconfig/wpa_supplicant.conf ]; then
+	(wpa_supplicant -B -D nl80211 -i wlan0 -c /data/userconfig/wpa_supplicant.conf >/dev/null 2>&1 &&
+		udhcpc -i wlan0 -b -p /var/run/udhcpc.wlan0.pid >/dev/null 2>&1) &
+else
+	echo "avalon-mini-mujina: no Wi-Fi settings in /data/userconfig"
+fi
+
+if [ -x /mntapp/mujina/start.sh ]; then
+	/mntapp/mujina/start.sh &
+else
+	echo "avalon-mini-mujina: /mntapp/mujina/start.sh missing; not mining"
+fi
