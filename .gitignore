@@ -1,12 +1,12 @@
 # Never publish: your NAND backup holds Wi-Fi and pool credentials.
-captures/
+/captures/
 *.bin
 !tools/loaders/*.patch
 # Canaan firmware extracted from a dump (not ours to redistribute)
-extract/
+/extract/
 # Third-party checkouts and the mujina fork (github.com/Schnitzel/mujina)
-refs/
-mujina/
+/refs/
+/mujina/
 build/k230-uboot/
 # Build outputs
 build/out/
