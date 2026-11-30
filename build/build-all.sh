@@ -24,7 +24,7 @@ MUJINA_UI_REF=${MUJINA_UI_REF:-${SOURCE_REF:-$TAG}}
 
 fetch() { # dir url ref (tag or branch)
 	[ -d "$1/.git" ] || git clone -q "$2" "$1"
-	git -C "$1" fetch -q --tags origin "$3" && git -C "$1" checkout -q FETCH_HEAD
+	git -C "$1" fetch -q --force --tags origin "$3" && git -C "$1" checkout -q FETCH_HEAD
 	echo "  $(basename "$1") $3: $(git -C "$1" log --oneline -1)"
 }
 
