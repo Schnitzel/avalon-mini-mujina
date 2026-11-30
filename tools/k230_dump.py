@@ -152,6 +152,7 @@ def main() -> int:
         return 1
     dev, b, cap = c
 
+    rc = 0
     print(f"pass 1 -> {args.out}")
     h1 = dump(b, cap, args.out)
     print(f"  sha256 {h1}")
@@ -164,10 +165,11 @@ def main() -> int:
             print("VERIFY OK: both passes identical")
         else:
             print("VERIFY MISMATCH: reads are not stable! kept .pass2 for comparison")
+            rc = 2
     with open(args.out + ".sha256", "w") as fh:
         fh.write(f"{h1}  {args.out.split('/')[-1]}\n")
     release_device(dev)
-    return 0
+    return rc
 
 
 if __name__ == "__main__":

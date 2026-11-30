@@ -12,6 +12,10 @@ tested with (stock firmware Avalon_Mini3_release_2025022401):
   UNTESTED  the backup is sound but the bootloader or firmware version differs:
             do not flash; open an issue with this output
   BAD       the backup is incomplete or corrupt: make it again
+
+It also says whether the backup holds Wi-Fi settings (without printing
+them). The firmware has no Wi-Fi setup of its own: a miner that was
+never set up with Canaan's app boots without network access.
 """
 
 import hashlib
@@ -50,6 +54,19 @@ def env(d, off):
     return dict(v.split(b"=", 1) for v in region[5:].split(b"\0\0")[0].split(b"\0") if b"=" in v)
 
 
+def settings(data):
+    """Report whether the data partition holds Wi-Fi settings, without their values.
+
+    A plain search: the stock firmware's wpa_supplicant.conf was readable in
+    the tested backups. A miss is a warning, not proof (UBIFS may compress it).
+    """
+    if b"network={" in data and b'ssid="' in data:
+        print("SETTINGS  Wi-Fi: found")
+    else:
+        print("WARNING   Wi-Fi: no settings found. If the miner was never set up with Canaan's app,")
+        print("          do that on the stock firmware first; this firmware can't set up Wi-Fi")
+
+
 def main():
     if len(sys.argv) != 2:
         print(__doc__)
@@ -78,6 +95,8 @@ def main():
                 bad.append(f"{name} @0x{off:x}: no UBI header")
         if set(d[0x0C800000:0x0C800000 + MiB]) == {0xFF}:
             bad.append("data partition is empty: the backup would not keep Wi-Fi settings")
+        else:
+            settings(d[UBI["data"]:])
     for m in bad:
         print("BAD      ", m)
     for m in dict.fromkeys(untested):

@@ -23,6 +23,9 @@ A3197S chips from Linux. Canaan's closed miner is removed.
   80 °C, a stalled fan, a PSU error or lost telemetry.
 - **Keeps your setup:** the miner's existing Wi-Fi and pool settings carry over.
 
+> **Installing with an AI agent?** Point it at [AGENTS.md](AGENTS.md): step-by-step instructions for agents,
+> for a new miner as well as one that's already set up.
+
 > **Status: beta, tested on one unit.** It has mined for a full night on one Mini 3 (stock firmware
 > `Avalon_Mini3_release_2025022401`): about 28 TH/s at 483 W, accepted shares, almost no hardware errors. Testers:
 > read [Known issues](#known-issues) first. Installing rewrites the miner's flash, so make the backup in step 1:
@@ -105,9 +108,15 @@ shasum -a 256 -c SHA256SUMS --ignore-missing     # in the folder with the downlo
 ```
 
 To put the miner in **USB burn mode**:
-1. Unplug its power.
-2. Hold **BOOT0** on the controller board while plugging the power back in.
-3. Connect its USB-A port to the computer.
+1. Connect its USB-A port to the computer.
+2. Unplug its power.
+3. Hold **BOOT0** on the controller board while plugging the power back in, and let go once the power is in.
+
+Don't hold BOOT0 on a miner that's running: on the stock firmware, holding it for 5 seconds is a factory reset,
+which erases the Wi-Fi settings.
+
+Check that the computer sees it: `ioreg -p IOUSB | grep "K230 USB Boot Device"` on macOS, `lsusb -d 29f1:0230`
+on Linux.
 
 ### 1. Back up the miner's flash
 
@@ -132,7 +141,7 @@ tools/mini3_check_backup.py captures/mini3_backup.bin
 
 | Result | What to do |
 |---|---|
-| `OK` | Go ahead |
+| `OK` | Go ahead. If it also warns that no Wi-Fi settings were found and the miner was never set up with Canaan's app, do that first: this firmware can't set up Wi-Fi |
 | `UNTESTED` | Your miner's bootloader or stock firmware differs from the tested one. Don't flash; open an issue with the output |
 | `BAD` | Make the backup again |
 
@@ -204,11 +213,11 @@ mines again within about a minute.
 | `mode` | mining, heater | mining | yes | Always on, or thermostat |
 | `frequency_mhz` | 100–500 MHz, step 10 | 300 | yes | Chip frequency in mining mode |
 | `heater_target_c` | 5–30 °C, step 0.5 | 21 | yes | Room temperature the heater holds |
-| `heater_max_frequency_mhz` | 150–450 MHz | 450 | yes | Heater at full heat |
-| `heater_min_frequency_mhz` | 100–400 MHz | 150 | yes | Lowest frequency the heater turns down to before it switches off |
-| `display_brightness_pct` | 0–100 % | 10 | yes | LED brightness; 0 turns the display off |
+| `heater_max_frequency_mhz` | 150–450 MHz, step 10 | 450 | yes | Heater at full heat |
+| `heater_min_frequency_mhz` | 100–400 MHz, step 10 | 150 | yes | Lowest frequency the heater turns down to before it switches off |
+| `display_brightness_pct` | 0–100 %, step 5 | 10 | yes | LED brightness; 0 turns the display off |
 | `display_page_seconds` | 0–60 s | 8 | yes | Page rotation; 0 means pages change only on a touch |
-| `voltage_cv` | 19.50–21.50 V, in 10 mV | 2100 | no | Hashboard rail voltage in mining mode |
+| `voltage_cv` | 19.5–21.5 V, step 0.1 V | 2100 | no | Hashboard rail voltage in mining mode, in units of 10 mV (2100 = 21.0 V) |
 
 The same settings are on the API, which the UI proxies:
 
@@ -291,8 +300,8 @@ ssh root@<miner-ip>                     # password: mujina, unless you set ROOT_
 scp -O file root@<miner-ip>:/tmp/       # -O: Dropbear has no SFTP server
 ```
 
-Change the password with `passwd`, or log in with a key: put your public key in
-`/data/dropbear/authorized_keys`, which survives firmware updates and is installed at boot. Host keys live in
+Change the password with `passwd`; a firmware update sets it back to `mujina`. Or log in with a key: put your
+public key in `/data/dropbear/authorized_keys`, which survives firmware updates and is installed at boot. Host keys live in
 `/data/dropbear`.
 
 Useful on the miner:
@@ -338,8 +347,8 @@ power is the PSU's hashboard reading. All points are in [`docs/PERFORMANCE.md`](
 ## Updating and going back to stock
 
 - **New version:** flash the new release's `.kdimg` the same way. `data` is never written, so settings, Wi-Fi and
-  SSH keys stay. To update only mujina and the web UI over Wi-Fi, without burn mode:
-  `tools/mini3_update_app.sh <miner-ip> firmware/out/avalon-mini-mujina-<ver>-app_ubi.bin`.
+  SSH keys stay. The root password goes back to `mujina`. After [building from source](#building-from-source), you can also update only mujina and the web
+  UI over Wi-Fi, without burn mode: `tools/mini3_update_app.sh <miner-ip> firmware/out/avalon-mini-mujina-<ver>-app_ubi.bin`.
 - **Back to stock:** in burn mode, write the five changed partitions back from your backup. Each is read back
   and verified.
 
@@ -373,6 +382,7 @@ The root password defaults to `mujina`; set your own with `ROOT_PASSWORD=… bui
 
 | Path | What |
 |---|---|
+| `AGENTS.md` | Install, update and troubleshooting procedure for AI agents |
 | `build/build-all.sh` | One-command build: sources, cross-builds, image |
 | `firmware/` | Image builder (`build.sh`, `build-image.sh`, `kdimg.py`), `rootfs/rcS`, `app/mujina/start.sh` |
 | `build/` | Docker builds: mujina cross-build (static riscv64 musl), Dropbear, UBI tools, the burn loader (`build/loader/build.sh`) |
