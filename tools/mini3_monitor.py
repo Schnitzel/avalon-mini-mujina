@@ -10,6 +10,10 @@ from the miner's log over SSH (chip shares, hardware and link errors).
 Prints one status line every 10 samples and an ALERT line when:
   - the miner does not answer (3 times in a row),
   - the chain is not hashing while it should (mining mode, not paused),
+  - the board reports a safety trip,
+  - heater mode: still running more than 0.5 C above the target after its
+    5 minute minimum run, or still off 0.3 C below it after its 3 minute
+    minimum off time (both with a 2 minute grace),
   - a chip is above 85 C, the hashboard above 70 C or power above 750 W,
   - hardware errors exceed 0.5 % of chip shares in a sample interval,
   - the fan reports 0 rpm while hashing.
@@ -58,7 +62,14 @@ def sample(host):
     t = {x["name"]: x["temperature_c"] for x in b["temperatures"]}
     p = b["powers"][0] if b["powers"] else {}
     th = b["threads"][0] if b["threads"] else {}
+    st = b.get("status") or {}
     return {
+        "state": st.get("state"),
+        "chip_mhz": st.get("frequency_mhz"),
+        "want_mhz": st.get("target_frequency_mhz"),
+        "output": (st.get("heater") or {}).get("output"),
+        "target_c": (st.get("heater") or {}).get("target_c"),
+        "status_mode": st.get("mode"),
         "hash_ths": round(th.get("hashrate", 0) / 1e12, 2),
         "pool_ths": round(s.get("hashrate", 0) / 1e12, 2),
         "active": th.get("is_active", False),
@@ -91,7 +102,7 @@ def main():
     ap.add_argument("--known-hosts", default=os.path.expanduser("~/.ssh/known_hosts"))
     a = ap.parse_args()
 
-    cols = ["time", "mode", "freq_mhz", "hash_ths", "pool_ths", "active", "paused", "power_w",
+    cols = ["time", "mode", "state", "freq_mhz", "chip_mhz", "want_mhz", "output", "target_c", "hash_ths", "pool_ths", "active", "paused", "power_w",
             "volt_v", "amps", "intake_c", "chip_c", "board_c", "fan_rpm", "shares_submitted",
             "uptime_s", "chip_shares", "hw", "link", "chain_ths"]
     new = not os.path.exists(a.csv)
@@ -101,6 +112,7 @@ def main():
         w.writeheader()
 
     misses, n, prev, settings = 0, 0, None, {}
+    since = {}  # condition -> first time seen
     while True:
         t0 = time.time()
         if n % 10 == 0:
@@ -115,7 +127,7 @@ def main():
             time.sleep(a.interval)
             continue
         r["time"] = time.strftime("%Y-%m-%d %H:%M:%S")
-        r["mode"] = "heater" if settings.get("mode") == 1 else "mining"
+        r["mode"] = r.get("status_mode") or ("heater" if settings.get("mode") == 1 else "mining")
         r["freq_mhz"] = settings.get("frequency_mhz")
         cs = chain_status(a.host, a.ssh_key, a.known_hosts) if a.ssh_key else None
         if cs:
@@ -129,6 +141,28 @@ def main():
         alerts = []
         if r["mode"] == "mining" and not r["paused"] and not r["active"] and r["uptime_s"] and r["uptime_s"] > 180:
             alerts.append("chain not hashing in mining mode")
+        if r["state"] == "fault":
+            alerts.append("safety trip (state fault)")
+
+        def held(cond, name, secs):
+            """True once `cond` has held for `secs` seconds."""
+            if not cond:
+                since.pop(name, None)
+                return False
+            since.setdefault(name, t0)
+            return t0 - since[name] >= secs
+
+        room, tgt = r["intake_c"], r["target_c"]
+        if r["mode"] == "heater" and room is not None and tgt is not None:
+            if held(r["state"] == "running" and room > tgt + 0.5, "hot", 300 + 120):
+                alerts.append(f"heater still running at {room:.2f} C, target {tgt}")
+                since["hot"] = t0
+            if held(r["state"] == "idle" and room < tgt - 0.3, "cold", 180 + 120):
+                alerts.append(f"heater still off at {room:.2f} C, target {tgt}")
+                since["cold"] = t0
+        if held(r["state"] == "running" and not r["active"], "nohash", 180):
+            alerts.append("state running but the chain is not hashing")
+            since["nohash"] = t0
         if (r["chip_c"] or 0) > 85:
             alerts.append(f"chip {r['chip_c']:.1f} C")
         if (r["board_c"] or 0) > 70:
@@ -144,7 +178,7 @@ def main():
         for x in alerts:
             print(f"ALERT {time.strftime('%H:%M:%S')} {x}", flush=True)
         if n % 10 == 0:
-            print(f"{r['time']} {r['mode']} {r['freq_mhz']} MHz {r['hash_ths']} TH/s {r['power_w']} W "
+            print(f"{r['time']} {r['mode']} {r['state']} {r['chip_mhz']} MHz {r['volt_v']} V {r['hash_ths']} TH/s {r['power_w']} W "
                   f"chip {r['chip_c']} board {r['board_c']} intake {r['intake_c']} fan {r['fan_rpm']} "
                   f"hw {r.get('hw')}", flush=True)
         if cs:
