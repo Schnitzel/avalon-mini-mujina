@@ -167,8 +167,9 @@ then `passwd`.
 - **No stock pool settings:** if the miner never had a pool set, mining starts with an empty worker name. Set the
   pool in the web UI.
 - **SSH uses a default password** (`mujina`) on your local network. Change it, or log in with a key.
-- **Heater mode** depends on the intake sensor reading room air. Its accuracy across placements hasn't been
-  checked yet, and it has run for minutes, not days.
+- **Heater mode** depends on the intake sensor reading room air. It has run overnight on one unit, holding the
+  room within about 1 °C, but its accuracy hasn't been checked against a reference thermometer or in other
+  placements. At full heat some warm exhaust may reach the intake, so the room may read a little high.
 - **Voltage and frequency settings** other than the default were measured on one unit only, so check
   [Performance](#performance) before changing them.
 
@@ -231,7 +232,7 @@ The intake-air sensor, a 100 kΩ NTC behind the front grille, measures the room.
 |---|---|
 | More than 0.5 °C below target | Full heat, at `heater_max_frequency_mhz` |
 | Within ±0.5 °C of the target | Frequency scales down toward `heater_min_frequency_mhz` to hold it |
-| More than 0.5 °C above target | Turns off: PSU off, fan at idle, silent. Restarts when the room falls 0.3 °C below target |
+| More than 0.5 °C above target | Turns off: PSU off, fan mostly at idle. Restarts when the room falls 0.3 °C below target |
 
 The hashboard voltage follows the frequency, without a restart: at full heat it runs at the highest tested point,
 and as it turns down it drops to the lowest voltage that still carries the frequency, which is also the most
@@ -244,6 +245,12 @@ efficient. It raises the voltage before the frequency goes up and lowers it afte
 | 310–350 MHz | 20.5 V | about 505 W at 350 MHz |
 | 360–400 MHz | 21.0 V | about 600 W at 400 MHz |
 | 410–450 MHz | 21.5 V | about 700 W and 38 TH/s at 450 MHz |
+
+While the hashboard is off, the intake sensor doesn't read the room: with the fan at idle, heat from the
+hashboard, the controller and the PSU reaches it, and it reads 1–3 °C high. So the heater holds the room value it
+measured while running. After it turns off, the fan runs at 50 % for 3 minutes to clear the warm air, and then
+for 1 minute every 10 minutes; the reading at the end of each run becomes the new room value. The fan is quiet the
+rest of the time.
 
 It runs at least 5 minutes and stays off at least 3 minutes, so it doesn't cycle. If the sensor fails, it stops
 heating. All safety trips stay active.
