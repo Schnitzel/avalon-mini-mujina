@@ -152,7 +152,7 @@ The image writes only the U-Boot environment, `linux`, `rootfs_ubi` and `app_ubi
 Unplug the USB cable and power-cycle the miner normally, without BOOT0. On first boot:
 - `start.sh` copies the pool URL, user and password from the stock settings into `/data/mujina/mujina.env`;
 - the fan spins up and the chain starts;
-- the display shows START and then the hash rate within about a minute.
+- the display shows the mujina logo while the chips start, then the hash rate within about a minute.
 
 Find the miner's IP address in your router, or use the same one as before. Open `http://<miner-ip>/` and check the
 pool and worker under **Settings**. Then change the root password: `ssh root@<miner-ip>` (password `mujina`),
@@ -201,12 +201,13 @@ mines again within about a minute.
 | Setting | Range | Default | Live | What it does |
 |---|---|---|---|---|
 | `mode` | mining, heater | mining | yes | Always on, or thermostat |
-| `frequency_mhz` | 100–500 MHz, step 10 | 300 | yes | Chip frequency; in heater mode the maximum |
+| `frequency_mhz` | 100–500 MHz, step 10 | 300 | yes | Chip frequency in mining mode |
 | `heater_target_c` | 5–30 °C, step 0.5 | 21 | yes | Room temperature the heater holds |
+| `heater_max_frequency_mhz` | 150–450 MHz | 450 | yes | Heater at full heat |
 | `heater_min_frequency_mhz` | 100–400 MHz | 150 | yes | Lowest frequency the heater turns down to before it switches off |
 | `display_brightness_pct` | 0–100 % | 10 | yes | LED brightness; 0 turns the display off |
 | `display_page_seconds` | 0–60 s | 8 | yes | Page rotation; 0 means pages change only on a touch |
-| `voltage_cv` | 19.50–21.50 V, in 10 mV | 2100 | no | Hashboard rail voltage |
+| `voltage_cv` | 19.50–21.50 V, in 10 mV | 2100 | no | Hashboard rail voltage in mining mode |
 
 The same settings are on the API, which the UI proxies:
 
@@ -228,13 +229,24 @@ The intake-air sensor, a 100 kΩ NTC behind the front grille, measures the room.
 
 | Room temperature | What the miner does |
 |---|---|
-| More than 0.5 °C below target | Full power, at `frequency_mhz` |
+| More than 0.5 °C below target | Full heat, at `heater_max_frequency_mhz` |
 | Within ±0.5 °C of the target | Frequency scales down toward `heater_min_frequency_mhz` to hold it |
 | More than 0.5 °C above target | Turns off: PSU off, fan at idle, silent. Restarts when the room falls 0.3 °C below target |
 
+The hashboard voltage follows the frequency, without a restart: at full heat it runs at the highest tested point,
+and as it turns down it drops to the lowest voltage that still carries the frequency, which is also the most
+efficient. It raises the voltage before the frequency goes up and lowers it after the frequency has come down.
+
+| Frequency | Voltage | Power (measured) |
+|---|---|---|
+| up to 250 MHz | 19.5 V | 300–330 W at 200–250 MHz |
+| 260–300 MHz | 20.0 V | about 410 W at 300 MHz |
+| 310–350 MHz | 20.5 V | about 505 W at 350 MHz |
+| 360–400 MHz | 21.0 V | about 600 W at 400 MHz |
+| 410–450 MHz | 21.5 V | about 700 W and 38 TH/s at 450 MHz |
+
 It runs at least 5 minutes and stays off at least 3 minutes, so it doesn't cycle. If the sensor fails, it stops
-heating. All safety trips stay active. At the default 150 MHz minimum it draws about 270 W; at 300 MHz, about
-480 W.
+heating. All safety trips stay active.
 
 ### Display and touch pads
 
