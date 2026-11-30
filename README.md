@@ -200,7 +200,7 @@ mines again within about a minute.
 | `frequency_mhz` | 100–500 MHz, step 10 | 300 | yes | Chip frequency; in heater mode the maximum |
 | `heater_target_c` | 5–30 °C, step 0.5 | 21 | yes | Room temperature the heater holds |
 | `heater_min_frequency_mhz` | 100–400 MHz | 150 | yes | Lowest frequency the heater turns down to before it switches off |
-| `display_brightness_pct` | 0–100 % | 40 | yes | LED brightness; 0 turns the display off |
+| `display_brightness_pct` | 0–100 % | 10 | yes | LED brightness; 0 turns the display off |
 | `display_page_seconds` | 0–60 s | 8 | yes | Page rotation; 0 means pages change only on a touch |
 | `voltage_cv` | 19.50–21.50 V, in 10 mV | 2100 | no | Hashboard rail voltage |
 
