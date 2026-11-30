@@ -186,10 +186,14 @@ not included. Open an [issue](https://github.com/Schnitzel/avalon-mini-mujina/is
 ### Web UI and settings
 
 `http://<miner-ip>/` shows:
-- hash rate, power, temperatures, fan speed and shares;
-- live logs;
-- pause and resume;
-- a **Settings** card with the pool URL, worker and password, plus the board settings below.
+- **what the miner is doing:** mining, heating, warm enough (heater off), starting, paused, or stopped by a
+  safety trip and why;
+- **quick controls:** pause and resume, mining or heater mode, and the heater's room target;
+- hash rate, power and J/TH, chip and room temperatures, fan speed and shares;
+- **Settings** for the pool and the board settings below, with what each one does;
+- live logs.
+
+Changes made on the touch pads show up in the web UI within about 5 seconds.
 
 Settings marked *live* apply within about 5 seconds. Pool settings and voltage restart mujina, and it
 mines again within about a minute.
